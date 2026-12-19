@@ -35,7 +35,6 @@ def main():
                 if any([txt, alt, val]):
                     print(f"tag={tag} text={txt} alt={alt} value={val} href={href}")
 
-            # フレーム(iframe)が使われている場合の確認
             if len(page.frames) > 1:
                 print(f"=== フレーム数: {len(page.frames)} ===")
                 for idx, frame in enumerate(page.frames):
