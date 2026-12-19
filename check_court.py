@@ -41,27 +41,19 @@ def main():
             page.wait_for_load_state("domcontentloaded")
             time.sleep(random.uniform(1.5, 2.5))
 
-            print("=== 2027年1月カレンダー表示後 ===")
-            print(page.inner_text("body")[:600])
+            # 「一部空き」になっている29日のセルをクリックして時間割画面の構造を確認
+            day29_cell = page.locator("td").filter(has_text=re.compile(r"^29日")).first
+            print("29日セル内のHTML:", day29_cell.inner_html())
+            day29_cell.locator("a").first.click()
+            page.wait_for_load_state("domcontentloaded")
+            time.sleep(random.uniform(1.5, 2.5))
 
-            # 「30日」を含むセル(td)を探し、その中の画像やリンクをクリックしてみる
-            day_cell = page.locator("td").filter(has_text=re.compile(r"^30日")).first
-            print("30日セル内のHTML:", day_cell.inner_html())
-
-            # セル内にクリック可能な要素があればクリック
-            clickable = day_cell.locator("a, img")
-            if clickable.count() > 0:
-                clickable.first.click()
-                page.wait_for_load_state("domcontentloaded")
-                time.sleep(random.uniform(1.5, 2.5))
-                print("=== 30日クリック後のタイトル:", page.title())
-                print(page.inner_text("body")[:1500])
-                print("=== テーブル構造 ===")
-                for idx, tr in enumerate(page.locator("table tr").all()):
-                    txt = tr.inner_text().strip().replace("\n", " | ")
-                    alts = [img.get_attribute("alt") for img in tr.locator("img").all() if img.get_attribute("alt")]
-                    if txt or alts:
-                        print(f"Row {idx}: text=[{txt}] imgs={alts}")
+            print("=== 詳細画面タイトル:", page.title())
+            for idx, tr in enumerate(page.locator("table tr").all()):
+                txt = tr.inner_text().strip().replace("\n", " | ")
+                alts = [img.get_attribute("alt") for img in tr.locator("img").all() if img.get_attribute("alt")]
+                if any(k in txt for k in ["コート", "面", "9:00", "09:00", "時", "空き", "予約"]) or any(k in str(alts) for k in ["空き", "予約"]):
+                    print(f"Row {idx}: text=[{txt}] imgs={alts}")
 
         except Exception as e:
             print(f"実行エラー: {e}")
@@ -70,4 +62,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
