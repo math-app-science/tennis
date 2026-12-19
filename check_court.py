@@ -7,14 +7,15 @@ TARGET_URL = f"https://{HOST}/web/"
 
 def dump_page_info(page, step_name: str):
     print(f"\n=== [{step_name}] タイトル: {page.title()} ===")
-    print(page.inner_text("body")[:800])
+    print(page.inner_text("body")[:1200])
     print(f"--- [{step_name}] クリック要素 ---")
+    ignore_alts = ["loading", "本文へスキップ", "案内", "ここから本文です", "終了", "もどる", "ここからパンくずリスト", "現在位置", "パンくずリストここまで"]
     for el in page.locator("a, button, input[type='button'], input[type='submit'], img[alt]").all():
         tag = el.evaluate("e => e.tagName")
         txt = el.inner_text().strip().replace("\n", " ")
         alt = el.get_attribute("alt") or ""
         val = el.get_attribute("value") or ""
-        if any([txt, alt, val]) and alt not in ["loading", "本文へスキップ", "案内", "ここから本文です", "終了"]:
+        if any([txt, alt, val]) and alt not in ignore_alts:
             print(f"  tag={tag} text={txt} alt={alt} value={val}")
 
 def main():
@@ -30,18 +31,31 @@ def main():
         try:
             # 1. トップページ
             page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=30000)
-            time.sleep(random.uniform(1.5, 3.0))
+            time.sleep(random.uniform(1.0, 2.0))
 
-            # 2. 「施設の空き状況」をクリック
+            # 2. 「施設の空き状況」
             page.get_by_alt_text("施設の空き状況").first.click()
             page.wait_for_load_state("domcontentloaded")
-            time.sleep(random.uniform(1.5, 3.0))
+            time.sleep(random.uniform(1.0, 2.0))
 
-            # 3. 「施設グループから」をクリック
+            # 3. 「施設グループから」
             page.get_by_alt_text("施設グループから").first.click()
             page.wait_for_load_state("domcontentloaded")
-            time.sleep(random.uniform(1.5, 3.0))
-            dump_page_info(page, "施設グループからクリック後")
+            time.sleep(random.uniform(1.0, 2.0))
+
+            # 4. 「体育施設」をクリック
+            page.get_by_role("link", name="体育施設").first.click()
+            page.wait_for_load_state("domcontentloaded")
+            time.sleep(random.uniform(1.5, 2.5))
+            dump_page_info(page, "体育施設クリック後（館一覧）")
+
+            # 5. 「高根木戸」を含むリンクがあればクリックして一ヶ月検索結果へ
+            takane = page.get_by_role("link", name="高根木戸")
+            if takane.count() > 0:
+                takane.first.click()
+                page.wait_for_load_state("domcontentloaded")
+                time.sleep(random.uniform(1.5, 2.5))
+                dump_page_info(page, "高根木戸クリック後（一ヶ月検索結果）")
 
         except Exception as e:
             print(f"実行エラー: {e}")
