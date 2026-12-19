@@ -1,22 +1,10 @@
 import time
 import random
+import re
 from playwright.sync_api import sync_playwright
 
 HOST = "funayoyaku" + "." + "city.funabashi.chiba.jp"
 TARGET_URL = f"https://{HOST}/web/"
-
-def dump_page_info(page, step_name: str):
-    print(f"\n=== [{step_name}] タイトル: {page.title()} ===")
-    print(page.inner_text("body")[:1200])
-    print(f"--- [{step_name}] クリック要素 ---")
-    ignore_alts = ["loading", "本文へスキップ", "案内", "ここから本文です", "終了", "もどる", "ここからパンくずリスト", "現在位置", "パンくずリストここまで"]
-    for el in page.locator("a, button, input[type='button'], input[type='submit'], img[alt]").all():
-        tag = el.evaluate("e => e.tagName")
-        txt = el.inner_text().strip().replace("\n", " ")
-        alt = el.get_attribute("alt") or ""
-        val = el.get_attribute("value") or ""
-        if any([txt, alt, val]) and alt not in ignore_alts:
-            print(f"  tag={tag} text={txt} alt={alt} value={val}")
 
 def main():
     with sync_playwright() as p:
@@ -29,39 +17,57 @@ def main():
         page = context.new_page()
 
         try:
-            # 1. トップページ
             page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=30000)
             time.sleep(random.uniform(1.0, 2.0))
 
-            # 2. 「施設の空き状況」
             page.get_by_alt_text("施設の空き状況").first.click()
             page.wait_for_load_state("domcontentloaded")
             time.sleep(random.uniform(1.0, 2.0))
 
-            # 3. 「施設グループから」
             page.get_by_alt_text("施設グループから").first.click()
             page.wait_for_load_state("domcontentloaded")
             time.sleep(random.uniform(1.0, 2.0))
 
-            # 4. 「体育施設」をクリック
-            page.get_by_role("link", name="体育施設").first.click()
+            page.get_by_text("体育施設", exact=True).first.click()
+            page.wait_for_load_state("domcontentloaded")
+            time.sleep(random.uniform(1.0, 2.0))
+
+            page.get_by_text("高根木戸近隣公園", exact=True).first.click()
             page.wait_for_load_state("domcontentloaded")
             time.sleep(random.uniform(1.5, 2.5))
-            dump_page_info(page, "体育施設クリック後（館一覧）")
 
-            # 5. 「高根木戸」を含むリンクがあればクリックして一ヶ月検索結果へ
-            takane = page.get_by_role("link", name="高根木戸")
-            if takane.count() > 0:
-                takane.first.click()
+            # 「次の月」をクリックして2027年1月を表示
+            page.get_by_alt_text("次の月").first.click()
+            page.wait_for_load_state("domcontentloaded")
+            time.sleep(random.uniform(1.5, 2.5))
+
+            print("=== 2027年1月カレンダー表示後 ===")
+            print(page.inner_text("body")[:600])
+
+            # 「30日」を含むセル(td)を探し、その中の画像やリンクをクリックしてみる
+            day_cell = page.locator("td").filter(has_text=re.compile(r"^30日")).first
+            print("30日セル内のHTML:", day_cell.inner_html())
+
+            # セル内にクリック可能な要素があればクリック
+            clickable = day_cell.locator("a, img")
+            if clickable.count() > 0:
+                clickable.first.click()
                 page.wait_for_load_state("domcontentloaded")
                 time.sleep(random.uniform(1.5, 2.5))
-                dump_page_info(page, "高根木戸クリック後（一ヶ月検索結果）")
+                print("=== 30日クリック後のタイトル:", page.title())
+                print(page.inner_text("body")[:1500])
+                print("=== テーブル構造 ===")
+                for idx, tr in enumerate(page.locator("table tr").all()):
+                    txt = tr.inner_text().strip().replace("\n", " | ")
+                    alts = [img.get_attribute("alt") for img in tr.locator("img").all() if img.get_attribute("alt")]
+                    if txt or alts:
+                        print(f"Row {idx}: text=[{txt}] imgs={alts}")
 
         except Exception as e:
             print(f"実行エラー: {e}")
-            dump_page_info(page, "エラー時点")
         finally:
             browser.close()
 
 if __name__ == "__main__":
     main()
+
