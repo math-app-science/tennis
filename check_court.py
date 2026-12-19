@@ -1,8 +1,18 @@
+import socket
 from playwright.sync_api import sync_playwright
 
-TARGET_URL = "https://city.funabashi.chiba.jp"
+# 船橋市生涯学習施設予約管理システムの正しいURL
+HOST = "funayoyaku" + "." + "city.funabashi.chiba.jp"
+TARGET_URL = f"https://{HOST}/web/"
 
 def main():
+    print(f"接続先URL: {TARGET_URL}")
+    try:
+        ip = socket.gethostbyname(HOST)
+        print(f"DNS解決成功: {HOST} -> {ip}")
+    except Exception as dns_err:
+        print(f"DNS解決エラー: {dns_err}")
+
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(
