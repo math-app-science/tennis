@@ -12,6 +12,7 @@ TARGET_URL = "https://funayoyaku.city.funabashi.chiba.jp/web/"
 FACILITY_KEYWORD = "高根木戸近隣公園"
 DISCORD_MAX_LEN = 1900
 AVAILABLE_KEYWORDS = ("○", "空き", "予約可")
+AVAILABILITY_LINK_CANDIDATES = ("施設の空き状況", "空き状況", "空き状況照会", "施設予約")
 
 
 def send_discord(text: str):
@@ -54,89 +55,133 @@ def get_current_and_next_month_weekends(
     return grouped, end_date
 
 
+def click_candidate_in_frames(page, candidates: tuple[str, ...], timeout_ms: int = 15000) -> bool:
+    for frame in page.frames:
+        for label in candidates:
+            loc = frame.get_by_text(label)
+            if loc.count() > 0:
+                loc.first.click(timeout=timeout_ms)
+                try:
+                    frame.wait_for_load_state("networkidle", timeout=15000)
+                except Exception:
+                    page.wait_for_timeout(1500)
+                return True
+    return False
+
+
 def navigate_to_facility_top(page):
-    page.goto(TARGET_URL, wait_until="networkidle", timeout=30000)
-    page.get_by_text("施設の空き状況").first.click()
-    page.wait_for_load_state("networkidle")
+    page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=30000)
+    try:
+        page.wait_for_load_state("networkidle", timeout=30000)
+    except Exception:
+        page.wait_for_timeout(2000)
 
-    for label in ("屋外スポーツ", "体育施設"):
-        if page.get_by_text(label).count() > 0:
-            page.get_by_text(label).first.click()
-            page.wait_for_load_state("networkidle")
-            break
+    print("現在URL:", page.url)
+    print("タイトル:", page.title())
+    print("フレーム数:", len(page.frames))
 
-    page.get_by_text(FACILITY_KEYWORD).first.click()
-    page.wait_for_load_state("networkidle")
+    if not click_candidate_in_frames(page, AVAILABILITY_LINK_CANDIDATES):
+        body_preview = page.inner_text("body").strip().replace("\n", " ")[:300]
+        print("本文プレビュー:", body_preview)
+        raise RuntimeError("空き状況のリンク/ボタンが見つかりませんでした")
 
-    if page.get_by_text("テニスコート").count() > 0:
-        page.get_by_text("テニスコート").first.click()
-        page.wait_for_load_state("networkidle")
+    for labels in (("屋外スポーツ", "体育施設"), (FACILITY_KEYWORD,), ("テニスコート",)):
+        for frame in page.frames:
+            matched = False
+            for label in labels:
+                loc = frame.get_by_text(label)
+                if loc.count() > 0:
+                    loc.first.click(timeout=15000)
+                    try:
+                        frame.wait_for_load_state("networkidle", timeout=15000)
+                    except Exception:
+                        page.wait_for_timeout(1500)
+                    matched = True
+                    break
+            if matched:
+                break
 
 
 def move_calendar_to_month(page, year: int, month: int, max_clicks: int = 12) -> bool:
     patterns = [f"{year}年{month}月", f"{year}年{month:02d}月"]
     for _ in range(max_clicks):
-        body_text = page.inner_text("body")
+        body_text = "\n".join(frame.inner_text("body") for frame in page.frames if _safe_frame_text(frame))
         if any(p in body_text for p in patterns):
             return True
-        if page.get_by_text("次月").count() > 0:
-            page.get_by_text("次月").first.click()
-            page.wait_for_load_state("networkidle")
-        else:
+        clicked = False
+        for frame in page.frames:
+            loc = frame.get_by_text("次月")
+            if loc.count() > 0:
+                loc.first.click(timeout=10000)
+                try:
+                    frame.wait_for_load_state("networkidle", timeout=15000)
+                except Exception:
+                    page.wait_for_timeout(1500)
+                clicked = True
+                break
+        if not clicked:
             break
     return False
+
+
+def _safe_frame_text(frame) -> str:
+    try:
+        return frame.inner_text("body")
+    except Exception:
+        return ""
 
 
 def extract_available_slots_for_day(page) -> list[tuple[str, str]]:
     """返り値: [(コート名, 時間帯ラベル), ...]"""
     slots: list[tuple[str, str]] = []
-    tables = page.locator("table").all()
 
-    for table in tables:
-        rows = table.locator("tr").all()
-        if len(rows) < 2:
-            continue
-
-        header_map: dict[int, str] = {}
-        header_row_index = -1
-        for r_idx, row in enumerate(rows):
-            cells = row.locator("th, td").all()
-            texts = [c.inner_text().strip().replace("\n", " ") for c in cells]
-            matched = {
-                c_idx: t for c_idx, t in enumerate(texts)
-                if re.search(r"\d{1,2}:\d{2}", t)
-            }
-            if matched:
-                header_map = matched
-                header_row_index = r_idx
-                break
-
-        if not header_map:
-            continue
-
-        for r_idx, row in enumerate(rows):
-            if r_idx <= header_row_index:
-                continue
-            cells = row.locator("th, td").all()
-            if not cells:
+    for frame in page.frames:
+        tables = frame.locator("table").all()
+        for table in tables:
+            rows = table.locator("tr").all()
+            if len(rows) < 2:
                 continue
 
-            row_label = cells[0].inner_text().strip().replace("\n", " ")
-            if not any(k in row_label for k in ("コート", "面")):
+            header_map: dict[int, str] = {}
+            header_row_index = -1
+            for r_idx, row in enumerate(rows):
+                cells = row.locator("th, td").all()
+                texts = [c.inner_text().strip().replace("\n", " ") for c in cells]
+                matched = {
+                    c_idx: t for c_idx, t in enumerate(texts)
+                    if re.search(r"\d{1,2}:\d{2}", t)
+                }
+                if matched:
+                    header_map = matched
+                    header_row_index = r_idx
+                    break
+
+            if not header_map:
                 continue
 
-            for c_idx, time_label in header_map.items():
-                if c_idx >= len(cells):
+            for r_idx, row in enumerate(rows):
+                if r_idx <= header_row_index:
                     continue
-                cell = cells[c_idx]
-                cell_text = cell.inner_text().strip()
-                alt_texts = [
-                    (img.get_attribute("alt") or "")
-                    for img in cell.locator("img").all()
-                ]
-                combined = f"{cell_text} {' '.join(alt_texts)}"
-                if any(k in combined for k in AVAILABLE_KEYWORDS):
-                    slots.append((row_label, time_label))
+                cells = row.locator("th, td").all()
+                if not cells:
+                    continue
+
+                row_label = cells[0].inner_text().strip().replace("\n", " ")
+                if not any(k in row_label for k in ("コート", "面")):
+                    continue
+
+                for c_idx, time_label in header_map.items():
+                    if c_idx >= len(cells):
+                        continue
+                    cell = cells[c_idx]
+                    cell_text = cell.inner_text().strip()
+                    alt_texts = [
+                        (img.get_attribute("alt") or "")
+                        for img in cell.locator("img").all()
+                    ]
+                    combined = f"{cell_text} {' '.join(alt_texts)}"
+                    if any(k in combined for k in AVAILABLE_KEYWORDS):
+                        slots.append((row_label, time_label))
 
     return slots
 
@@ -167,11 +212,20 @@ def main():
                         print(f"{year}/{month} のカレンダーへ移動できませんでした")
                         continue
 
-                    day_link = page.get_by_role("link", name=re.compile(rf"^{d.day}$"))
-                    if day_link.count() == 0:
+                    day_clicked = False
+                    for frame in page.frames:
+                        day_link = frame.get_by_role("link", name=re.compile(rf"^{d.day}$"))
+                        if day_link.count() > 0:
+                            day_link.first.click(timeout=15000)
+                            try:
+                                frame.wait_for_load_state("networkidle", timeout=15000)
+                            except Exception:
+                                page.wait_for_timeout(1500)
+                            day_clicked = True
+                            break
+
+                    if not day_clicked:
                         continue
-                    day_link.first.click()
-                    page.wait_for_load_state("networkidle")
 
                     day_slots = extract_available_slots_for_day(page)
                     weekday_jp = ["月", "火", "水", "木", "金", "土", "日"][d.weekday()]
@@ -194,7 +248,7 @@ def main():
 
         except Exception as e:
             print(f"実行エラー: {e}")
-            page.screenshot(path="debug.png")
+            page.screenshot(path="debug.png", full_page=True)
             raise
         finally:
             browser.close()
