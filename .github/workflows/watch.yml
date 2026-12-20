@@ -2,12 +2,15 @@ name: Watch Funabashi Tennis Court
 
 on:
   schedule:
+    # 15分おきに実行（UTC時間指定）
     - cron: '*/15 * * * *'
+  # 手動テスト実行ボタンを有効化
   workflow_dispatch:
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,13 +24,6 @@ jobs:
         run: |
           pip install -r requirements.txt
           playwright install chromium
-
-      - name: Test Discord notification (manual run only)
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: |
-          python -c 'import os, requests; requests.post(os.environ["DISCORD_WEBHOOK_URL"], json={"content": "✅ テスト通知：GitHub ActionsからのDiscord通知は正常に連携できています！"})'
 
       - name: Run court checker
         env:
